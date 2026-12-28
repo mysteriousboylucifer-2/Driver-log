@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#09111f">
+    <title>DRIVELOG | Car Journey Manager</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="{{ url_for('static', filename='script.js') }}" defer></script>
+</head>
+<body>
+<div class="ambient ambient-one"></div>
+<div class="ambient ambient-two"></div>
+
+<header class="topbar">
+    <a class="brand" href="{{ url_for('home') }}">
+        <span class="brand-mark">D</span>
+        <span><strong>DRIVELOG</strong><small>CAR JOURNEY MANAGER</small></span>
+    </a>
+    <div class="local-status"><i></i> SAVED ON THIS COMPUTER</div>
+</header>
+
+<main class="shell">
+    <section class="hero">
+        <div>
+            <p class="eyebrow">YOUR JOURNEY, ORGANIZED</p>
+            <h1>Every trip.<br><span>Every kilometre.</span></h1>
+            <p class="hero-copy">A simple, reliable record of your car journeys and travel expenses.</p>
+        </div>
+        <div class="hero-icon" aria-hidden="true">⌁</div>
+    </section>
+
+    {% with messages = get_flashed_messages(with_categories=true) %}
+      {% if messages %}
+        <div class="flash-area">
+          {% for category, message in messages %}
+            <div class="flash {{ category }}">{{ message }}</div>
+          {% endfor %}
+        </div>
+      {% endif %}
+    {% endwith %}
+
+    {% if not pending %}
+    <section class="journey-panel animate-in">
+        <div class="steps">
+            <span class="step current">01 <b>START</b></span>
+            <span class="step-line"></span>
+            <span class="step">02 <b>COMPLETE</b></span>
+        </div>
+        <div class="panel-heading">
+            <span class="kicker">PAGE 01 / 02</span>
+            <h2>Start a journey</h2>
+            <p>Enter the odometer reading before leaving.</p>
+        </div>
+        <form action="{{ url_for('start_trip') }}" method="POST" class="form-stack" id="startForm">
+            <label for="initial_km">INITIAL KILOMETRE READING</label>
+            <div class="input-shell">
+                <input type="number" name="initial_km" id="initial_km"
+                       min="0" step="0.1" placeholder="e.g. 25450" required autofocus>
+                <span>KM</span>
+            </div>
+            <div class="hint"><span>◷</span> Departure date and time are recorded automatically.</div>
+            <button class="button-primary" type="submit">START JOURNEY <span>→</span></button>
+        </form>
+        <p class="lock-hint">🔒 Once started, this page stays locked until the trip is completed.</p>
+    </section>
+    {% else %}
+    <section class="journey-panel animate-in">
+        <div class="steps">
+            <span class="step done">✓ <b>START</b></span>
+            <span class="step-line active"></span>
+            <span class="step current">02 <b>COMPLETE</b></span>
+        </div>
+        <div class="panel-heading">
+            <span class="kicker">PAGE 02 / 02</span>
+            <h2>Complete your journey</h2>
+            <p>Finish the current trip before another one can begin.</p>
+        </div>
+
+        <div class="trip-strip">
+            <div><small>TRIP ID</small><strong>#{{ pending.id }}</strong></div>
+            <div><small>INITIAL KM</small><strong>{{ "{:,.2f}".format(pending.initial_km) }}</strong></div>
+            <div><small>DEPARTURE</small><strong>{{ pending.departure }}</strong></div>
+        </div>
+
+        <form action="{{ url_for('complete_trip') }}" method="POST"
+              class="form-stack" id="completeForm" data-initial-km="{{ pending.initial_km }}">
+            <label for="final_km">FINAL KILOMETRE READING</label>
+            <div class="input-shell">
+                <input type="number" name="final_km" id="final_km"
+                       min="{{ pending.initial_km }}" step="0.1"
+                       value="{{ pending.final_km if pending.final_km is not none else '' }}"
+                       placeholder="e.g. 25575" required>
+                <span>KM</span>
+            </div>
+
+            <div class="arrival-note" id="arrivalNote" aria-live="polite">
+                {% if pending.arrival %}
+                    <span>✓</span> Arrival recorded: {{ pending.arrival }}
+                {% else %}
+                    <span>◷</span> Arrival time is saved when you finish entering the final KM field.
+                {% endif %}
+            </div>
+
+            <label for="toll">TOTAL TOLL CHARGE</label>
+            <div class="input-shell">
+                <span class="currency">₹</span>
+                <input type="number" name="toll" id="toll"
+                       min="0" step="0.01" placeholder="e.g. 250" required>
+            </div>
+
+            <div class="estimate">
+                <div class="estimate-title">TRIP COST ESTIMATE</div>
+                <div class="estimate-row"><span>Distance travelled</span><strong id="distanceValue">— KM</strong></div>
+                <div class="estimate-row"><span>Fuel rate</span><strong>₹{{ fuel_rate }} / KM</strong></div>
+                <div class="estimate-row"><span>Estimated fuel cost</span><strong id="fuelValue">₹0.00</strong></div>
+                <div class="estimate-row"><span>Toll charge</span><strong id="tollValue">₹0.00</strong></div>
+                <div class="estimate-total"><span>TOTAL EXPENSE</span><strong id="totalValue">₹0.00</strong></div>
+            </div>
+            <button class="button-primary" type="submit" id="completeButton">COMPLETE JOURNEY <span>✓</span></button>
+        </form>
+        <p class="lock-hint">🔒 Page 1 remains locked until the toll charge is submitted successfully.</p>
+    </section>
+    {% endif %}
+
+    <section class="overview">
+        <div class="section-title">
+            <div><p class="eyebrow">AT A GLANCE</p><h2>Journey overview</h2></div>
+        </div>
+        <div class="stats-grid">
+            <article class="stat-card"><span>COMPLETED TRIPS</span><strong>{{ summary.total_trips }}</strong></article>
+            <article class="stat-card"><span>TOTAL DISTANCE</span><strong>{{ "{:,.2f}".format(summary.total_distance) }} <small>KM</small></strong></article>
+            <article class="stat-card"><span>FUEL EXPENSE</span><strong>₹{{ "{:,.2f}".format(summary.total_fuel) }}</strong></article>
+            <article class="stat-card"><span>TOLL EXPENSE</span><strong>₹{{ "{:,.2f}".format(summary.total_toll) }}</strong></article>
+            <article class="stat-card total-card"><span>TOTAL EXPENSE</span><strong>₹{{ "{:,.2f}".format(summary.total_expense) }}</strong></article>
+        </div>
+    </section>
+
+    <section class="history">
+        <div class="section-title history-title">
+            <div><p class="eyebrow">YOUR SAVED RECORDS</p><h2>Journey history</h2></div>
+            <span class="record-count">{{ records|length }} RECORDS</span>
+        </div>
+
+        {% if records %}
+        <div class="table-wrap">
+            <table>
+                <thead>
+                    <tr>
+                        <th>TRIP</th><th>DEPARTURE</th><th>ARRIVAL</th>
+                        <th>START KM</th><th>FINAL KM</th><th>DISTANCE</th>
+                        <th>FUEL</th><th>TOLL</th><th>TOTAL</th><th>STATUS</th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for trip in records %}
+                    <tr>
+                        <td>#{{ trip.id }}</td>
+                        <td>{{ trip.departure }}</td>
+                        <td>{{ trip.arrival or "—" }}</td>
+                        <td>{{ "{:,.2f}".format(trip.initial_km) }}</td>
+                        <td>{{ "{:,.2f}".format(trip.final_km) if trip.final_km is not none else "—" }}</td>
+                        <td>{{ "{:,.2f}".format(trip.distance) if trip.distance is not none else "—" }}{% if trip.distance is not none %} KM{% endif %}</td>
+                        <td>₹{{ "{:,.2f}".format(trip.fuel_cost or 0) }}</td>
+                        <td>₹{{ "{:,.2f}".format(trip.toll or 0) }}</td>
+                        <td>₹{{ "{:,.2f}".format(trip.total_expense or 0) }}</td>
+                        <td>
+                            {% if trip.total_expense is not none %}
+                                <span class="badge completed">Completed</span>
+                            {% else %}
+                                <span class="badge pending">Pending</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if trip.total_expense is not none %}
+                            <form action="{{ url_for('delete_trip', trip_id=trip.id) }}" method="POST"
+                                  onsubmit="return confirm('Delete trip #{{ trip.id }}? This cannot be undone.');">
+                                <button class="delete-button" type="submit" aria-label="Delete trip {{ trip.id }}">×</button>
+                            </form>
+                            {% endif %}
+                        </td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="empty-state">
+            <div class="empty-symbol">↗</div>
+            <h3>No journeys recorded yet</h3>
+            <p>Your completed and pending trips will appear here.</p>
+        </div>
+        {% endif %}
+    </section>
+</main>
+
+<footer>DRIVELOG <span>•</span> YOUR JOURNEY RECORD, IN ONE PLACE</footer>
+</body>
+</html>
